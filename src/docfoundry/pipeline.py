@@ -124,6 +124,8 @@ class DocPipeline:
     """Incremental layout-aware document processing pipeline with DLQ."""
 
     def __init__(self, cache: StageCache | None = None, *, max_tokens: int = 120) -> None:
+        if not isinstance(max_tokens, int) or max_tokens <= 0:
+            raise ValueError("max_tokens must be a positive integer")
         self.cache = cache or StageCache(":memory:")
         self.max_tokens = max_tokens
         self.dlq: list[tuple[str, str]] = []
@@ -136,7 +138,8 @@ class DocPipeline:
         sections = parse_sections(raw_markdown)
         out: list[Chunk] = []
         for sec in sections:
-            cached = self.cache.get(sec.content_hash)
+            cache_key = f"{sec.content_hash}:{self.max_tokens}"
+            cached = self.cache.get(cache_key)
             if cached is not None:
                 for item in cached:
                     out.append(Chunk(
@@ -151,7 +154,7 @@ class DocPipeline:
 
             sub_chunks = self._split_section(sec)
             self.cache.put(
-                sec.content_hash,
+                cache_key,
                 [
                     {
                         "chunk_id": c.chunk_id,
@@ -186,7 +189,7 @@ class DocPipeline:
             part = " ".join(words[start : start + self.max_tokens])
             chunks.append(
                 Chunk(
-                    chunk_id=_hash_text(f"{sec.content_hash}:{idx}"),
+                    chunk_id=_hash_text(f"{sec.content_hash}:{self.max_tokens}:{idx}"),
                     heading_path=sec.heading_path,
                     kind=sec.kind,
                     text=part,
